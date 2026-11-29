@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var enabled by remember { mutableStateOf(prefs.getBoolean("capture_enabled", false)) }
             var refresh by remember { mutableIntStateOf(0) }
-            var serverUrl by remember { mutableStateOf(prefs.getString("server_url", "https://ariyan-3.onrender.com") ?: "https://ariyan-3.onrender.com") }
+            var serverUrl by remember { mutableStateOf(prefs.getString("server_url", "https://ariyan-9.onrender.com") ?: "https://ariyan-9.onrender.com") }
             var deviceToken by remember { mutableStateOf(prefs.getString("device_token", "") ?: "") }
             var syncEnabled by remember { mutableStateOf(prefs.getBoolean("sync_enabled", false)) }
             var configSaved by remember { mutableStateOf(false) }
@@ -141,5 +141,6 @@ class MainActivity : ComponentActivity() {
             Text("TrxID: ${item.optString("trxId").ifBlank { "শনাক্ত হয়নি" }}", color = Color.DarkGray)
             Text("From: ${item.optString("sender")}  •  $stamp", color = Color.Gray, fontSize = 11.sp)
         }
+
     }
 }
