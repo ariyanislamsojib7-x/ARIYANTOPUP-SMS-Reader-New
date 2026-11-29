@@ -5,7 +5,7 @@
 - অ্যাপ চালু করে SMS monitoring ON করলে একটি ongoing foreground notification দেখায়: `ARIYANTOPUP SMS Reader is running`। Recent Apps থেকে অ্যাপ সরালেও Service চালু থাকার জন্য কনফিগার করা হয়েছে।
 - Android WorkManager ব্যবহার করে নেটওয়ার্ক না থাকলে Sync কাজ Queue-তে থাকে এবং নেটওয়ার্ক ফিরলে Retry করে।
 - ফোন Restart হলে আগে Monitoring ON করা থাকলে Boot Receiver Service আবার চালুর চেষ্টা করে। কিছু Android/XOS সংস্করণে Auto-start restriction থাকতে পারে; তখন অ্যাপ একবার খুলে চালু করতে হবে।
-- অ্যাপ কেবল incoming-money confirmation phrase-সহ SMS থেকে Method + Amount + TrxID + Sender শনাক্ত করে; Send Money/Cash Out/Refund/Failed ধরনের বার্তা বাদ দেয়।
+- অ্যাপ bKash/Nagad incoming-money confirmation phrase-সহ SMS থেকে Method + Amount + TrxID/TxnID + Sender শনাক্ত করে; Send Money/Cash Out/Refund/Failed ধরনের বার্তা বাদ দেয়।
 - Backend Sender ID-ও গ্রহণ করে এবং Render-এর `SMS_READER_ALLOWED_SENDERS`-এ exact match না হলে কোনো Auto Approval করে না।
 - SMS আগে এলে এবং Customer পরে Pending Payment জমা দিলেও Backend বিদ্যমান SMS Event-এর সঙ্গে পরে Match করার চেষ্টা করে।
 - Duplicate TrxID দ্বিতীয়বার নতুন Event বা Payment হিসেবে প্রসেস হয় না।
@@ -26,8 +26,8 @@ SMS Match মানে শুধু তথ্যগুলো একটি Pendin
 1. APK Install করে অ্যাপ খুলুন।
 2. SMS Permission Allow করুন। Notification Permission Allow করুন, যাতে Running notification দেখা যায়।
 3. `SMS Permission দিন ও চালু করুন` চাপুন। Running notification দেখা উচিত।
-4. Website HTTPS URL দিন: `https://ariyan-3.onrender.com`।
-5. Render Environment-এ `SMS_READER_DEVICE_TOKEN` নামে শক্তিশালী Secret সেট করুন। একই Secret অ্যাপে দিন; Secret কাউকে বা Public GitHub-এ দেবেন না।
+4. Website HTTPS URL দিন: `https://ariyan-9.onrender.com`।
+5. বর্তমান ওয়েবসাইটের URL `https://ariyan-9.onrender.com` দিন। Render Environment-এ `SMS_READER_DEVICE_TOKEN` নামে শক্তিশালী Secret সেট করুন। একই Secret অ্যাপে দিন; Secret কাউকে বা Public GitHub-এ দেবেন না।
 6. Sync checkbox চালু করে `Save Sync Settings` চাপুন।
 7. Infinix/XOS Settings-এ App Management/Auto-start বা Special App Access-এ ARIYANTOPUP SMS Reader-এর Auto-start অনুমতি দিন। Battery settings-এ Unrestricted/Don't optimize বা Allow background activity থাকলে সেটি দিন। Menu-র নাম XOS version অনুযায়ী বদলাতে পারে।
 8. Recent Apps থেকে অ্যাপ সরিয়ে, স্ক্রিন বন্ধ রেখে নিজের অনুমোদিত test payment notification দিয়ে পরীক্ষা করুন। Admin Panel → Orders & Payments → SMS Reader-এ Event দেখুন।
