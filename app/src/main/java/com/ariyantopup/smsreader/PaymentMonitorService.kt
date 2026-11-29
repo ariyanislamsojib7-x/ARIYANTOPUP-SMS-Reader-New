@@ -67,5 +67,6 @@ class BootReceiver : BroadcastReceiver() {
                 // Some Android builds restrict automatic starts after reboot; open the app once if needed.
             }
         }
+
     }
 }
