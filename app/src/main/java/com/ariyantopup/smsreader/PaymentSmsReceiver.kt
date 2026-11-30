@@ -70,6 +70,5 @@ internal fun enqueuePaymentSync(context: Context, method: String, trx: String, a
     val request = OneTimeWorkRequestBuilder<PaymentSyncWorker>()
         .setInputData(data).setConstraints(constraints)
         .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
-    WorkManager.getInstance(context).enqueueUniqueWork("payment-sms-$method-$trx", ExistingWorkPolicy.KEEP, reque
-                                                       st)
+    WorkManager.getInstance(context).enqueueUniqueWork("payment-sms-$method-$trx", ExistingWorkPolicy.KEEP, request)
 }
