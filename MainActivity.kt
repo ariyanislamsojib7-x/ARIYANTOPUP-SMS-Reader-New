@@ -37,6 +37,45 @@ class MainActivity : ComponentActivity() {
     private val askSms = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         getSharedPreferences("payment_sms", MODE_PRIVATE).edit().putBoolean("capture_enabled", granted).apply()
         if (granted) startMonitorService() else stopMonitorService()
+package com.ariyantopup.smsreader
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.content.Intent
+import android.os.Bundle
+import android.os.Build
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import org.json.JSONArray
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val Navy = Color(0xFF101B3D)
+private val Blue = Color(0xFF1769E0)
+private val Pale = Color(0xFFF2F6FF)
+
+class MainActivity : ComponentActivity() {
+    private val askSms = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        getSharedPreferences("payment_sms", MODE_PRIVATE).edit().putBoolean("capture_enabled", granted).apply()
+        if (granted) startMonitorService() else stopMonitorService()
         recreate()
     }
     private val askNotifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
