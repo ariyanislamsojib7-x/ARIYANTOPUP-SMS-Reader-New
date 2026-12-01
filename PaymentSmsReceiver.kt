@@ -35,11 +35,11 @@ class PaymentSmsReceiver : BroadcastReceiver() {
             val receivedConfirmation = Regex("(?i)(you\\s+have\\s+received|money\\s+received|received\\s+(?:tk|bdt)|টাকা\\s*পেয়েছেন|টাকা\\s*পেয়েছেন|টাকা\\s*জমা|পেমেন্ট\\s*রিসিভ)").containsMatchIn(body)
             val outgoingOrReversal = Regex("(?i)(cash\\s*out|send\\s+money|sent\\s+(?:tk|bdt)|payment\\s+to|refund|reversed|failed|declined|ক্যাশ\\s*আউট|সেন্ড\\s*মানি|পাঠিয়েছেন|পাঠিয়েছেন|রিফান্ড|ব্যর্থ)").containsMatchIn(body)
             if (!receivedConfirmation || outgoingOrReversal) return@forEach
-            val trx = Regex("(?i)(?:trx(?:id)?|transaction\\s*id)\\s*[:#-]?\\s*([A-Z0-9-]{6,30})")
+            val trx = Regex("(?i)(?:trx(?:id)?|txn(?:id)?|transaction\\s*id)\\s*[:#-]?\\s*([A-Z0-9-]{6,30})")
                 .find(body)?.groupValues?.getOrNull(1)?.uppercase().orEmpty()
             val amount = Regex("(?i)(?:tk|bdt|৳)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)|([0-9,]+(?:\\.[0-9]{1,2})?)\\s*(?:tk|bdt|৳)")
                 .find(body)?.let { (it.groupValues[1].ifBlank { it.groupValues[2] }).replace(",", "") }.orEmpty()
-            val timestamp = sms.timestampMillis
+            val timestamp = sms.timestampMillis // Preserve the original SMS time, even if upload happens hours later.
             history.put(JSONObject().apply {
                 put("method", method); put("sender", sender); put("trxId", trx)
                 put("amount", amount); put("time", timestamp)
