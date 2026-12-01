@@ -14,7 +14,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** Captures payment metadata locally; message text, OTPs and PINs are never uploaded. */
 class PaymentSmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
@@ -24,28 +23,22 @@ class PaymentSmsReceiver : BroadcastReceiver() {
         val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent)
         if (parts.isEmpty()) return
 
-        // Android can deliver one long SMS as several PDUs. Parse the complete message,
-        // not each fragment separately (otherwise the TrxID at the end can be missed).
         val grouped = parts.groupBy { Pair(it.originatingAddress.orEmpty(), it.timestampMillis) }
         val history = JSONArray(prefs.getString("items", "[]"))
 
         grouped.values.forEach { smsParts ->
-            val ordered = smsParts
-            val body = ordered.joinToString(separator = "") { it.messageBody.orEmpty() }.trim()
-            val sender = ordered.firstOrNull()?.originatingAddress.orEmpty()
+            val body = smsParts.joinToString(separator = "") { it.messageBody.orEmpty() }.trim()
+            val sender = smsParts.firstOrNull()?.originatingAddress.orEmpty()
             val senderAndBody = "$sender $body".lowercase()
 
             val method = when {
                 "bkash" in senderAndBody || "বিকাশ" in senderAndBody -> "bKash"
                 "nagad" in senderAndBody || "নগদ" in senderAndBody -> "Nagad"
-                // Some phones/carriers expose a numeric or altered sender ID.
-                // Classify by the payment message structure. Reference is ignored.
                 Regex("(?is)you\\s+have\\s+received\\s+(?:tk|bdt|৳)\\s*[0-9,.]+\\s+from\\s+[0-9+(). -]+").containsMatchIn(body) -> "bKash"
                 Regex("(?is)money\\s+received.*?\\bamount\\s*:").containsMatchIn(body) -> "Nagad"
                 else -> null
             } ?: return@forEach
 
-            // Accept received-money confirmations only; reject outgoing and reversal messages.
             val receivedConfirmation = Regex(
                 "(?i)(you\\s+have\\s+received|money\\s+received|received\\s+(?:tk|bdt)|টাকা\\s*পেয়েছেন|টাকা\\s*পেয়েছেন|টাকা\\s*জমা|পেমেন্ট\\s*রিসিভ)"
             ).containsMatchIn(body)
@@ -54,12 +47,9 @@ class PaymentSmsReceiver : BroadcastReceiver() {
             ).containsMatchIn(body)
             if (!receivedConfirmation || outgoingOrReversal) return@forEach
 
-            // Payment identity is based on provider method, amount and TrxID/TxnID.
             val trx = Regex("(?i)\\b(?:trx\\s*id|trxid|txn\\s*id|txnid|transaction\\s*id)\\s*[:#-]?\\s*([A-Z0-9-]{6,30})")
                 .find(body)?.groupValues?.getOrNull(1)?.uppercase().orEmpty()
 
-            // Prefer the amount immediately following the received-money phrase so
-            // Fee and Balance amounts can never be mistaken for the transaction amount.
             val amountText = when (method) {
                 "bKash" -> Regex("(?i)you\\s+have\\s+received\\s+(?:tk|bdt|৳)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)")
                     .find(body)?.groupValues?.getOrNull(1)
@@ -68,9 +58,8 @@ class PaymentSmsReceiver : BroadcastReceiver() {
             } ?: Regex("(?i)(?:tk|bdt|৳)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)|([0-9,]+(?:\\.[0-9]{1,2})?)\\s*(?:tk|bdt|৳)")
                 .find(body)?.let { it.groupValues[1].ifBlank { it.groupValues[2] } }
             val amount = amountText.orEmpty().replace(",", "").toDoubleOrNull() ?: 0.0
-            val timestamp = ordered.minOfOrNull { it.timestampMillis } ?: System.currentTimeMillis()
+            val timestamp = smsParts.minOfOrNull { it.timestampMillis } ?: System.currentTimeMillis()
 
-            // Avoid adding the same received SMS twice to local history.
             val alreadySaved = (0 until history.length()).any { i ->
                 val old = history.optJSONObject(i)
                 old?.optString("method") == method && old?.optString("trxId") == trx && trx.isNotBlank()
