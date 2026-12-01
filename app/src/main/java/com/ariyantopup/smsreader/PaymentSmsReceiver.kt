@@ -14,49 +14,83 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** Captures only payment metadata locally; never uploads message text, OTPs or PINs. */
+/** Captures payment metadata locally; message text, OTPs and PINs are never uploaded. */
 class PaymentSmsReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != Telephony.Sms.Intents.SMS_RECEIVED_ACTION) return
         val prefs = context.getSharedPreferences("payment_sms", Context.MODE_PRIVATE)
         if (!prefs.getBoolean("capture_enabled", false)) return
+
+        val parts = Telephony.Sms.Intents.getMessagesFromIntent(intent)
+        if (parts.isEmpty()) return
+
+        // Android can deliver one long SMS as several PDUs. Parse the complete message,
+        // not each fragment separately (otherwise the TrxID at the end can be missed).
+        val grouped = parts.groupBy { Pair(it.originatingAddress.orEmpty(), it.timestampMillis) }
         val history = JSONArray(prefs.getString("items", "[]"))
-        Telephony.Sms.Intents.getMessagesFromIntent(intent).forEach { sms ->
-            val body = sms.messageBody.orEmpty()
-            val sender = sms.originatingAddress.orEmpty()
-            
+
+        grouped.values.forEach { smsParts ->
+            val ordered = smsParts
+            val body = ordered.joinToString(separator = "") { it.messageBody.orEmpty() }.trim()
+            val sender = ordered.firstOrNull()?.originatingAddress.orEmpty()
+            val senderAndBody = "$sender $body".lowercase()
+
             val method = when {
-                body.contains("You have received Tk", ignoreCase = true) || 
-                body.contains("bKash", ignoreCase = true) || 
-                sender.contains("bkash", ignoreCase = true) -> "bKash"
-
-                body.contains("Money Received.", ignoreCase = true) || 
-                body.contains("Nagad", ignoreCase = true) || 
-                sender.contains("nagad", ignoreCase = true) -> "Nagad"
-
+                "bkash" in senderAndBody || "বিকাশ" in senderAndBody -> "bKash"
+                "nagad" in senderAndBody || "নগদ" in senderAndBody -> "Nagad"
+                // Some phones/carriers expose a numeric or altered sender ID.
+                // Classify by the payment message structure. Reference is ignored.
+                Regex("(?is)you\\s+have\\s+received\\s+(?:tk|bdt|৳)\\s*[0-9,.]+\\s+from\\s+[0-9+(). -]+").containsMatchIn(body) -> "bKash"
+                Regex("(?is)money\\s+received.*?\\bamount\\s*:").containsMatchIn(body) -> "Nagad"
                 else -> null
             } ?: return@forEach
 
-            // Only accept incoming-money confirmations. Ignore send-money, cash-out,
-            // payment-out and generic messages even if they contain an amount and TrxID.
-            val receivedConfirmation = Regex("(?i)(you\\s+have\\s+received|money\\s+received|received\\s+(?:tk|bdt)|টাকা\\s*পেয়েছেন|টাকা\\s*পেয়েছেন|টাকা\\s*জমা|পেমেন্ট\\s*রিসিভ)").containsMatchIn(body)
-            val outgoingOrReversal = Regex("(?i)(cash\\s*out|send\\s+money|sent\\s+(?:tk|bdt)|payment\\s+to|refund|reversed|failed|declined|ক্যাশ\\s*আউট|সেন্ড\\s*মানি|পাঠিয়েছেন|পাঠিয়েছেন|রিফান্ড|ব্যর্থ)").containsMatchIn(body)
+            // Accept received-money confirmations only; reject outgoing and reversal messages.
+            val receivedConfirmation = Regex(
+                "(?i)(you\\s+have\\s+received|money\\s+received|received\\s+(?:tk|bdt)|টাকা\\s*পেয়েছেন|টাকা\\s*পেয়েছেন|টাকা\\s*জমা|পেমেন্ট\\s*রিসিভ)"
+            ).containsMatchIn(body)
+            val outgoingOrReversal = Regex(
+                "(?i)(cash\\s*out|send\\s+money|sent\\s+(?:tk|bdt)|payment\\s+to|refund|reversed|failed|declined|ক্যাশ\\s*আউট|সেন্ড\\s*মানি|পাঠিয়েছেন|পাঠিয়েছেন|রিফান্ড|ব্যর্থ)"
+            ).containsMatchIn(body)
             if (!receivedConfirmation || outgoingOrReversal) return@forEach
-            
-            val trx = Regex("(?i)(?:trx(?:id)?|txn(?:id)?|transaction\\s*id|transaction\\s*no|TxnID)\\s*[:#-]?\\s*([A-Z0-9-]{6,30})")
+
+            // Payment identity is based on provider method, amount and TrxID/TxnID.
+            val trx = Regex("(?i)\\b(?:trx\\s*id|trxid|txn\\s*id|txnid|transaction\\s*id)\\s*[:#-]?\\s*([A-Z0-9-]{6,30})")
                 .find(body)?.groupValues?.getOrNull(1)?.uppercase().orEmpty()
-            val amount = Regex("(?i)(?:tk|bdt|৳)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)|([0-9,]+(?:\\.[0-9]{1,2})?)\\s*(?:tk|bdt|৳)")
-                .find(body)?.let { (it.groupValues[1].ifBlank { it.groupValues[2] }).replace(",", "") }.orEmpty()
-            val timestamp = sms.timestampMillis
+
+            // Prefer the amount immediately following the received-money phrase so
+            // Fee and Balance amounts can never be mistaken for the transaction amount.
+            val amountText = when (method) {
+                "bKash" -> Regex("(?i)you\\s+have\\s+received\\s+(?:tk|bdt|৳)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)")
+                    .find(body)?.groupValues?.getOrNull(1)
+                else -> Regex("(?i)\\bamount\\s*:\\s*(?:tk|bdt|৳)?\\s*([0-9,]+(?:\\.[0-9]{1,2})?)")
+                    .find(body)?.groupValues?.getOrNull(1)
+            } ?: Regex("(?i)(?:tk|bdt|৳)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)|([0-9,]+(?:\\.[0-9]{1,2})?)\\s*(?:tk|bdt|৳)")
+                .find(body)?.let { it.groupValues[1].ifBlank { it.groupValues[2] } }
+            val amount = amountText.orEmpty().replace(",", "").toDoubleOrNull() ?: 0.0
+            val timestamp = ordered.minOfOrNull { it.timestampMillis } ?: System.currentTimeMillis()
+
+            // Avoid adding the same received SMS twice to local history.
+            val alreadySaved = (0 until history.length()).any { i ->
+                val old = history.optJSONObject(i)
+                old?.optString("method") == method && old?.optString("trxId") == trx && trx.isNotBlank()
+            }
+            if (alreadySaved) return@forEach
+
             history.put(JSONObject().apply {
-                put("method", method); put("sender", sender); put("trxId", trx)
-                put("amount", amount); put("time", timestamp)
-                put("status", if (trx.isNotBlank() && amount.isNotBlank()) "Sync queued" else "Review needed")
+                put("method", method)
+                put("sender", sender)
+                put("trxId", trx)
+                put("amount", if (amount > 0) amount.toString() else "")
+                put("time", timestamp)
+                put("status", if (trx.isNotBlank() && amount > 0) "Sync queued" else "Review needed")
             })
-            if (trx.isNotBlank() && amount.isNotBlank() && prefs.getBoolean("sync_enabled", false)) {
-                enqueuePaymentSync(context, method, trx, amount.toDoubleOrNull() ?: 0.0, timestamp, sender)
+
+            if (trx.isNotBlank() && amount > 0 && prefs.getBoolean("sync_enabled", false)) {
+                enqueuePaymentSync(context, method, trx, amount, timestamp, sender)
             }
         }
+
         while (history.length() > 200) history.remove(0)
         prefs.edit().putString("items", history.toString()).apply()
     }
@@ -65,10 +99,16 @@ class PaymentSmsReceiver : BroadcastReceiver() {
 internal fun enqueuePaymentSync(context: Context, method: String, trx: String, amount: Double, timestamp: Long, sender: String) {
     val constraints = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
     val data = Data.Builder()
-        .putString("method", method).putString("trxId", trx)
-        .putDouble("amount", amount).putLong("timestamp", timestamp).putString("sender", sender).build()
+        .putString("method", method)
+        .putString("trxId", trx)
+        .putDouble("amount", amount)
+        .putLong("timestamp", timestamp)
+        .putString("sender", sender)
+        .build()
     val request = OneTimeWorkRequestBuilder<PaymentSyncWorker>()
-        .setInputData(data).setConstraints(constraints)
-        .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build()
+        .setInputData(data)
+        .setConstraints(constraints)
+        .setBackoffCriteria(androidx.work.BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+        .build()
     WorkManager.getInstance(context).enqueueUniqueWork("payment-sms-$method-$trx", ExistingWorkPolicy.KEEP, request)
 }
