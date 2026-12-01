@@ -5,7 +5,7 @@
 - অ্যাপ চালু করে SMS monitoring ON করলে একটি ongoing foreground notification দেখায়: `ARIYANTOPUP SMS Reader is running`। Recent Apps থেকে অ্যাপ সরালেও Service চালু থাকার জন্য কনফিগার করা হয়েছে।
 - Android WorkManager ব্যবহার করে SMS আসার সময়সহ Sync কাজ স্থায়ী Queue-তে থাকে। ইন্টারনেট না থাকলে পাঠানোর চেষ্টা করে না; নেটওয়ার্ক ফিরলে স্বয়ংক্রিয়ভাবে সার্ভারে পাঠায়। সার্ভার SMS-এর আসল receivedAt এবং Pending payment-এর createdAt-এর পার্থক্য সর্বোচ্চ ৫ মিনিট হলে Method + TrxID + Amount মিলিয়ে Auto Approve করে। Upload দেরিতে হলেও ৫ মিনিট হিসাব হবে SMS আসার সময় থেকে, সার্ভারে পৌঁছানোর সময় থেকে নয়।
 - ফোন Restart হলে আগে Monitoring ON করা থাকলে Boot Receiver Service আবার চালুর চেষ্টা করে। কিছু Android/XOS সংস্করণে Auto-start restriction থাকতে পারে; তখন অ্যাপ একবার খুলে চালু করতে হবে।
-- অ্যাপ bKash/Nagad incoming-money confirmation phrase-সহ SMS থেকে Method + Amount + TrxID/TxnID + Sender শনাক্ত করে; Send Money/Cash Out/Refund/Failed ধরনের বার্তা বাদ দেয়।
+- bKash SMS-এ `Ref` না থাকলেও বা `Ref 2.` / `Ref 11.` থাকলেও Method + Amount + TrxID শনাক্ত করে; Android multipart SMS হলে অংশগুলো একত্র করে সম্পূর্ণ মেসেজ parse করে। Nagad-এর incoming-money format-ও শনাক্ত করে; Send Money/Cash Out/Refund/Failed ধরনের বার্তা বাদ দেয়।
 - Backend Sender ID-ও গ্রহণ করে এবং Render-এর `SMS_READER_ALLOWED_SENDERS`-এ exact match না হলে কোনো Auto Approval করে না।
 - SMS আগে এলে এবং Customer পরে Pending Payment জমা দিলেও Backend বিদ্যমান SMS Event-এর সঙ্গে পরে Match করে, তবে SMS ও Pending Payment-এর আসল সময়ের পার্থক্য ৫ মিনিটের মধ্যে হতে হবে।
 - Duplicate TrxID দ্বিতীয়বার নতুন Event বা Payment হিসেবে প্রসেস হয় না।
