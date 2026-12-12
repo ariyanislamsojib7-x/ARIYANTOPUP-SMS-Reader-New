@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             var enabled by remember { mutableStateOf(prefs.getBoolean("capture_enabled", false)) }
             var refresh by remember { mutableIntStateOf(0) }
-            var serverUrl by remember { mutableStateOf(prefs.getString("server_url", "https://ariyan-9.onrender.com") ?: "https://ariyan-9.onrender.com") }
+            var serverUrl by remember { mutableStateOf(prefs.getString("server_url", "") ?: "") }
             var deviceToken by remember { mutableStateOf(prefs.getString("device_token", "") ?: "") }
             var syncEnabled by remember { mutableStateOf(prefs.getBoolean("sync_enabled", false)) }
             var configSaved by remember { mutableStateOf(false) }
