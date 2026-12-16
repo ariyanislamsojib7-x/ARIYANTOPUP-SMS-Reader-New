@@ -1,10 +1,5 @@
 package com.ariyantopup.smsreader
 
-// Fixed KeyAuth application identity. These values are intentionally not editable in the app UI.
-private const val KEYAUTH_APP_NAME = "Ariyanislamsojib7's Application"
-private const val KEYAUTH_OWNER_ID = "aBrFIHuaax"
-private const val KEYAUTH_APP_VERSION = "1.0"
-
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.Intent
@@ -47,6 +42,12 @@ import java.util.Locale
 import java.util.UUID
 import java.net.HttpURLConnection
 import java.net.URL
+
+// Fixed KeyAuth application identity. These values are intentionally not editable in the app UI.
+private const val KEYAUTH_APP_NAME = "Ariyanislamsojib7's Application"
+private const val KEYAUTH_OWNER_ID = "aBrFIHuaax"
+private const val KEYAUTH_APP_VERSION = "1.0"
+
 
 private val Navy = Color(0xFF091326)
 private val Blue = Color(0xFF397BFF)
