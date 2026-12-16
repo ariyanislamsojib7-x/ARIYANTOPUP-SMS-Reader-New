@@ -10,6 +10,8 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -238,33 +240,6 @@ private fun LoginScreen(
     }
 }
 
-private fun seedDemoHistory(prefs: android.content.SharedPreferences) {
-    val current = JSONArray(prefs.getString("items", "[]"))
-    val alreadySeeded = (0 until current.length()).any { current.optJSONObject(it)?.optBoolean("testOnly") == true }
-    if (alreadySeeded) return
-    val fixtures = listOf(
-        Triple("bKash", "TEST-BKASH-01", 50),
-        Triple("bKash", "TEST-BKASH-02", 100),
-        Triple("bKash", "TEST-BKASH-03", 200),
-        Triple("Nagad", "TEST-NAGAD-01", 300),
-        Triple("Nagad", "TEST-NAGAD-02", 500),
-        Triple("Nagad", "TEST-NAGAD-03", 1000)
-    )
-    val now = System.currentTimeMillis()
-    fixtures.forEachIndexed { index, item ->
-        current.put(JSONObject().apply {
-            put("method", item.first)
-            put("sender", "DEMO-SMS")
-            put("trxId", item.second)
-            put("amount", item.third.toString())
-            put("time", now - index * 1000L)
-            put("status", "DEMO • শুধু পরীক্ষা")
-            put("testOnly", true)
-        })
-    }
-    prefs.edit().putString("items", current.toString()).apply()
-}
-
 @Composable
 private fun ReaderDashboard(
     prefs: android.content.SharedPreferences,
@@ -276,228 +251,241 @@ private fun ReaderDashboard(
     var refresh by remember { mutableIntStateOf(0) }
     var serverUrl by remember { mutableStateOf(prefs.getString("server_url", "") ?: "") }
     var deviceToken by remember { mutableStateOf(prefs.getString("device_token", "") ?: "") }
-    var firebaseApiKey by remember { mutableStateOf(prefs.getString("firebase_api_key", "") ?: "") }
     var syncEnabled by remember { mutableStateOf(prefs.getBoolean("sync_enabled", false)) }
-    var configSaved by remember { mutableStateOf(false) }
+    var configSaved by remember {
+        mutableStateOf(
+            (prefs.getString("server_url", "") ?: "").startsWith("https://") &&
+                !(prefs.getString("device_token", "") ?: "").isBlank()
+        )
+    }
+    var selectedTab by remember { mutableStateOf(if (configSaved) "Home" else "Setup") }
     var connectionBusy by remember { mutableStateOf(false) }
     var connectionResult by remember { mutableStateOf("") }
     var connectionGood by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    seedDemoHistory(prefs)
     val rows = remember(refresh) {
         val arr = JSONArray(prefs.getString("items", "[]"))
         (0 until arr.length()).map { arr.getJSONObject(arr.length() - 1 - it) }
+            .filterNot { it.optBoolean("testOnly") || it.optString("trxId").startsWith("TEST-") }
     }
-    Column(Modifier.fillMaxSize().background(Pale).padding(18.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
+
+    fun saveSettings(): Boolean {
+        val cleanUrl = serverUrl.trim().trimEnd('/')
+        val token = deviceToken.trim()
+        if (!cleanUrl.startsWith("https://") || token.isBlank()) {
+            connectionResult = "সঠিক HTTPS Website URL এবং Device Token লিখুন।"
+            connectionGood = false
+            return false
+        }
+        prefs.edit().putString("server_url", cleanUrl).putString("device_token", token)
+            .putBoolean("sync_enabled", syncEnabled).apply()
+        serverUrl = cleanUrl
+        deviceToken = token
+        configSaved = true
+        connectionResult = "Settings এই ফোনে সেভ হয়েছে।"
+        connectionGood = true
+        return true
+    }
+
+    fun runDiagnostic(isTest: Boolean) {
+        val cleanUrl = serverUrl.trim().trimEnd('/')
+        val token = deviceToken.trim()
+        if (!cleanUrl.startsWith("https://") || token.isBlank()) {
+            connectionResult = "আগে Website URL ও Device Token সেভ করুন।"
+            connectionGood = false
+            return
+        }
+        connectionBusy = true
+        connectionResult = if (isTest) "নিরাপদ Test Request পাঠানো হচ্ছে…" else "সার্ভারের অবস্থা পরীক্ষা হচ্ছে…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                var conn: HttpURLConnection? = null
+                try {
+                    val endpoint = if (isTest) "$cleanUrl/api/device/test" else "$cleanUrl/api/device/health"
+                    conn = (URL(endpoint).openConnection() as HttpURLConnection).apply {
+                        requestMethod = if (isTest) "POST" else "GET"
+                        connectTimeout = 12000
+                        readTimeout = 12000
+                        setRequestProperty("Authorization", "Bearer $token")
+                        setRequestProperty("Accept", "application/json")
+                        if (isTest) {
+                            doOutput = true
+                            setRequestProperty("Content-Type", "application/json")
+                        }
+                    }
+                    if (isTest) {
+                        val testId = "TEST-" + UUID.randomUUID().toString()
+                        conn.outputStream.use {
+                            it.write(JSONObject().put("testId", testId).toString().toByteArray(Charsets.UTF_8))
+                        }
+                    }
+                    val code = conn.responseCode
+                    when {
+                        code in 200..299 && isTest -> Pair(true, "Test Request গ্রহণ করেছে (HTTP $code)। কোনো SMS, Deposit বা Wallet পরিবর্তন হয়নি।")
+                        code in 200..299 -> Pair(true, "সার্ভার সংযোগ সফল (HTTP $code)।")
+                        code == 401 || code == 403 -> Pair(false, "Device Token ভুল অথবা Render-এ SMS_READER_DEVICE_TOKEN সেট করা নেই।")
+                        code == 404 -> Pair(false, "API Route পাওয়া যায়নি (HTTP 404)।")
+                        else -> Pair(false, "সার্ভার উত্তর দিয়েছে (HTTP $code)।")
+                    }
+                } catch (e: Exception) {
+                    Pair(false, "সংযোগ ব্যর্থ: ${e.message ?: "নেটওয়ার্ক/URL পরীক্ষা করুন"}")
+                } finally { conn?.disconnect() }
+            }
+            connectionGood = result.first
+            connectionResult = result.second
+            connectionBusy = false
+        }
+    }
+
+    if (!configSaved) {
+        Column(Modifier.fillMaxSize().background(Pale).verticalScroll(rememberScrollState()).padding(18.dp)) {
+            Text("ARIYANTOPUP", color = Blue, fontSize = 25.sp, fontWeight = FontWeight.ExtraBold)
+            Text("প্রথমবারের Backend Configuration", color = Navy, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+            Text("স্বাগতম, $username। Home পেজে যাওয়ার আগে Website URL এবং Device Token সেভ করুন।", color = Color.Gray, fontSize = 12.sp)
+            Spacer(Modifier.height(18.dp))
+            Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(20.dp)) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it }, label = { Text("Website HTTPS URL") }, placeholder = { Text("https://yourwebsite.com") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(value = deviceToken, onValueChange = { deviceToken = it }, label = { Text("SMS Reader Device Token") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked = syncEnabled, onCheckedChange = { syncEnabled = it })
+                        Text("শনাক্ত পেমেন্টের তথ্য Website-এ Sync করুন", color = Navy, fontSize = 12.sp)
+                    }
+                    Button(onClick = { if (saveSettings()) selectedTab = "Home" }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Save Settings এবং Home-এ যান")
+                    }
+                    if (connectionResult.isNotBlank()) Text(connectionResult, color = if (connectionGood) Color(0xFF16834A) else Color(0xFFB3261E), fontSize = 12.sp)
+                    Text("Device Token গোপন রাখুন। GitHub বা অন্য কারও সঙ্গে শেয়ার করবেন না।", color = Color.Gray, fontSize = 11.sp)
+                }
+            }
+        }
+        return
+    }
+
+    Column(Modifier.fillMaxSize().background(Pale)) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text("ARIYANTOPUP", color = Blue, fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
-                Text("SMS READER DASHBOARD", color = Navy, fontSize = 10.sp, letterSpacing = 1.4.sp)
+                Text("ARIYANTOPUP", color = Blue, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
+                Text("SMS READER", color = Navy, fontSize = 10.sp, letterSpacing = 1.4.sp)
             }
             TextButton(onClick = onLogout) { Text("Logout") }
         }
-        Text("স্বাগতম, $username", color = Color(0xFF64748B), fontSize = 12.sp)
-        Spacer(Modifier.height(15.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Navy), shape = RoundedCornerShape(20.dp)) {
-            Column(Modifier.fillMaxWidth().padding(18.dp)) {
-                Text("Payment SMS Detection", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                Text(if (captureEnabled) "bKash / Nagad SMS monitoring চালু — অ্যাপের বাইরে থেকেও চলবে" else "SMS detection বন্ধ আছে", color = Color.White)
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = { onToggleCapture(!captureEnabled) }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Navy)) {
-                    Text(if (captureEnabled) "পজ করুন" else "SMS Permission দিন ও চালু করুন")
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+        when (selectedTab) {
+            "Home" -> LazyColumn(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                item {
+                    Text("স্বাগতম, $username", color = Navy, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                    Text("আপনার SMS Reader-এর সারাংশ", color = Color.Gray, fontSize = 12.sp)
                 }
-            }
-        }
-        Spacer(Modifier.height(16.dp))
-        Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
-            Column(Modifier.fillMaxWidth().padding(14.dp)) {
-                Text("Website Sync Settings", color = Navy, fontSize = 17.sp, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(8.dp))
-                OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it }, label = { Text("Website HTTPS URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = deviceToken, onValueChange = { deviceToken = it }, label = { Text("Private Device Token") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(value = firebaseApiKey, onValueChange = { firebaseApiKey = it }, label = { Text("Firebase API Key (ঐচ্ছিক)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                Text("Firebase API Key না দিলেও বর্তমান Website Sync আগের মতো কাজ করবে। শুধু API Key সংরক্ষণ করা হবে; Firebase সংযোগ চালু হবে না।", color = Color.Gray, fontSize = 11.sp)
-                Row(verticalAlignment = Alignment.CenterVertically) { Checkbox(checked = syncEnabled, onCheckedChange = { syncEnabled = it }); Text("শুধু শনাক্ত পেমেন্ট SMS metadata website-এ পাঠান", color = Navy, fontSize = 12.sp) }
-                Button(onClick = {
-                    val cleanUrl = serverUrl.trim().trimEnd('/')
-                    if (!cleanUrl.startsWith("https://") || deviceToken.isBlank()) configSaved = false
-                    else { prefs.edit().putString("server_url", cleanUrl).putString("device_token", deviceToken.trim()).putString("firebase_api_key", firebaseApiKey.trim()).putBoolean("sync_enabled", syncEnabled).apply(); configSaved = true }
-                }, modifier = Modifier.fillMaxWidth()) { Text("Save Sync Settings") }
-                Spacer(Modifier.height(8.dp))
-                OutlinedButton(
-                    enabled = !connectionBusy,
-                    onClick = {
-                        val cleanUrl = serverUrl.trim().trimEnd('/')
-                        val token = deviceToken.trim()
-                        if (!cleanUrl.startsWith("https://") || token.isBlank()) {
-                            connectionResult = "আগে HTTPS Website URL ও Device Token সেভ/লিখুন।"
-                            connectionGood = false
-                        } else {
-                            connectionBusy = true
-                            connectionResult = "সার্ভার ও SMS Reader API পরীক্ষা হচ্ছে…"
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    var conn: HttpURLConnection? = null
-                                    try {
-                                        conn = (URL("$cleanUrl/api/device/health").openConnection() as HttpURLConnection).apply {
-                                            requestMethod = "GET"
-                                            connectTimeout = 12000
-                                            readTimeout = 12000
-                                            setRequestProperty("Authorization", "Bearer $token")
-                                            setRequestProperty("Accept", "application/json")
-                                        }
-                                        val code = conn.responseCode
-                                        when (code) {
-                                            in 200..299 -> Pair(true, "সংযোগ সফল: SMS Reader API উত্তর দিয়েছে (HTTP $code)।")
-                                            401, 403 -> Pair(false, "সার্ভার পাওয়া গেছে, কিন্তু Device Token গ্রহণ করেনি (HTTP $code)।")
-                                            404 -> Pair(false, "ওয়েবসাইট চালু, কিন্তু /api/device/payment-sms API পাওয়া যায়নি (HTTP 404)।")
-                                            405 -> Pair(false, "সার্ভার/API পাওয়া গেছে, তবে OPTIONS পরীক্ষা সমর্থন করে না (HTTP 405)। Token যাচাই নিশ্চিত নয়।")
-                                            else -> Pair(false, "সার্ভার উত্তর দিয়েছে (HTTP $code); API সেটআপ পরীক্ষা করুন।")
-                                        }
-                                    } catch (e: Exception) {
-                                        Pair(false, "সংযোগ ব্যর্থ: ${e.message ?: "নেটওয়ার্ক/URL পরীক্ষা করুন"}")
-                                    } finally { conn?.disconnect() }
-                                }
-                                connectionGood = result.first
-                                connectionResult = result.second
-                                connectionBusy = false
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = Navy), shape = RoundedCornerShape(20.dp)) {
+                        Column(Modifier.fillMaxWidth().padding(18.dp)) {
+                            Text("Payment SMS Detection", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                            Spacer(Modifier.height(7.dp))
+                            Text(if (captureEnabled) "bKash / Nagad SMS monitoring চালু" else "SMS detection বন্ধ আছে", color = Color.White)
+                            Spacer(Modifier.height(10.dp))
+                            Button(onClick = { onToggleCapture(!captureEnabled) }, colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = Navy)) {
+                                Text(if (captureEnabled) "পজ করুন" else "SMS Permission দিন ও চালু করুন")
                             }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    if (connectionBusy) CircularProgressIndicator(Modifier.size(17.dp), strokeWidth = 2.dp)
-                    else Text("Test Server Connection")
-                }
-                if (connectionResult.isNotBlank()) {
-                    Text(connectionResult, color = if (connectionGood) Color(0xFF16834A) else Color(0xFFB36B00), fontSize = 11.sp)
-                }
-                Text("এই পরীক্ষা /api/device/health-এ Bearer Token যাচাই করে। এতে কোনো টাকা পাঠানো, পেমেন্ট বা Wallet পরিবর্তন হয় না।", color = Color.Gray, fontSize = 10.sp)
-                OutlinedButton(
-                    enabled = !connectionBusy,
-                    onClick = {
-                        val cleanUrl = serverUrl.trim().trimEnd('/')
-                        val token = deviceToken.trim()
-                        if (!cleanUrl.startsWith("https://") || token.isBlank()) {
-                            connectionResult = "আগে HTTPS Website URL ও Device Token লিখে Save করুন।"
-                            connectionGood = false
-                        } else {
-                            connectionBusy = true
-                            connectionResult = "নিরাপদ Demo Test পাঠানো হচ্ছে…"
-                            scope.launch {
-                                val result = withContext(Dispatchers.IO) {
-                                    var conn: HttpURLConnection? = null
-                                    try {
-                                        conn = (URL("$cleanUrl/api/device/test").openConnection() as HttpURLConnection).apply {
-                                            requestMethod = "POST"
-                                            connectTimeout = 12000
-                                            readTimeout = 12000
-                                            doOutput = true
-                                            setRequestProperty("Authorization", "Bearer $token")
-                                            setRequestProperty("Content-Type", "application/json")
-                                            setRequestProperty("Accept", "application/json")
-                                        }
-                                        val testId = "TEST-" + UUID.randomUUID().toString()
-                                        conn.outputStream.use { it.write(JSONObject().put("testId", testId).toString().toByteArray(Charsets.UTF_8)) }
-                                        val code = conn.responseCode
-                                        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                                        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                                        val json = if (body.isNotBlank()) JSONObject(body) else JSONObject()
-                                        if (code in 200..299 && json.optBoolean("testReceived")) {
-                                            Pair(true, "সফল! সার্ভার Demo Test গ্রহণ করেছে। কোনো পেমেন্ট বা Wallet পরিবর্তন হয়নি।")
-                                        } else if (code == 401 || code == 403) {
-                                            Pair(false, "Device Token ভুল অথবা Render-এ SMS_READER_DEVICE_TOKEN সেট করা নেই।")
-                                        } else {
-                                            Pair(false, "Demo Test ব্যর্থ (HTTP $code): " + json.optString("error", "API উত্তর পরীক্ষা করুন"))
-                                        }
-                                    } catch (e: Exception) {
-                                        Pair(false, "Demo Test ব্যর্থ: ${e.message ?: "নেটওয়ার্ক পরীক্ষা করুন"}")
-                                    } finally { conn?.disconnect() }
-                                }
-                                connectionGood = result.first
-                                connectionResult = result.second
-                                connectionBusy = false
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Send Demo SMS Test (No Money)") }
-                Text(if (configSaved) "Settings saved on this phone." else "Render-এ SMS_READER_DEVICE_TOKEN সেট করে একই Token দিন। Token কাউকে দেবেন না।", color = Color.Gray, fontSize = 11.sp)
-            }
-        }
-        Spacer(Modifier.height(18.dp))
-        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-            Text("Payment SMS History", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            TextButton(onClick = { refresh++ }) { Text("Refresh") }
-        }
-        Text("নিচে ৬টি স্থায়ী Demo Transaction আছে। ওয়েবসাইটে Package Payment Submit করার পর একই TrxID-সহ Demo SMS সার্ভারে পাঠান। Admin Panel থেকে অনুমোদন না দেওয়া পর্যন্ত অর্ডার সম্পন্ন হবে না।", color = Color(0xFF8A5200), fontSize = 11.sp)
-        if (rows.isEmpty()) Text("এখনো কোনো bKash/Nagad SMS ধরা পড়েনি।", color = Color.Gray)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-            items(rows) { item ->
-                SmsCard(item, onSendDemo = { demoItem ->
-                    val cleanUrl = serverUrl.trim().trimEnd('/')
-                    val token = deviceToken.trim()
-                    val trxId = demoItem.optString("trxId")
-                    val method = demoItem.optString("method")
-                    val amount = demoItem.optString("amount").toDoubleOrNull() ?: 0.0
-                    if (!cleanUrl.startsWith("https://") || token.isBlank()) {
-                        connectionResult = "আগে HTTPS Website URL ও Device Token লিখে Save করুন।"; connectionGood = false
-                    } else if (!syncEnabled) {
-                        connectionResult = "আগে Website Sync Settings-এ Sync চালু করে Save করুন।"; connectionGood = false
-                    } else {
-                        connectionBusy = true; connectionResult = "Demo SMS সার্ভারে পাঠানো হচ্ছে…"
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                var conn: HttpURLConnection? = null
-                                try {
-                                    conn = (URL("$cleanUrl/api/device/demo-payment-sms").openConnection() as HttpURLConnection).apply {
-                                        requestMethod = "POST"; connectTimeout = 12000; readTimeout = 12000; doOutput = true
-                                        setRequestProperty("Authorization", "Bearer $token")
-                                        setRequestProperty("Content-Type", "application/json")
-                                        setRequestProperty("Accept", "application/json")
-                                    }
-                                    val payload = JSONObject().put("method", method).put("trxId", trxId).put("amount", amount).toString()
-                                    conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                                    val code = conn.responseCode
-                                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                                    val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                                    val json = if (body.isNotBlank()) JSONObject(body) else JSONObject()
-                                    if (code in 200..299 && json.optBoolean("success")) Pair(true, json.optString("message", "Demo SMS সার্ভারে পৌঁছেছে।"))
-                                    else Pair(false, "Demo SMS পাঠানো যায়নি (HTTP $code): " + json.optString("error", "API পরীক্ষা করুন"))
-                                } catch (e: Exception) { Pair(false, "Demo SMS পাঠানো যায়নি: ${e.message ?: "নেটওয়ার্ক পরীক্ষা করুন"}") }
-                                finally { conn?.disconnect() }
-                            }
-                            connectionGood = result.first; connectionResult = result.second; connectionBusy = false
                         }
                     }
-                })
+                }
+                item {
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                            Column(Modifier.padding(14.dp)) { Text("মোট শনাক্ত", color = Color.Gray, fontSize = 11.sp); Text(rows.size.toString(), color = Navy, fontSize = 25.sp, fontWeight = FontWeight.Bold) }
+                        }
+                        Card(Modifier.weight(1f), colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                            Column(Modifier.padding(14.dp)) { Text("Sync অবস্থা", color = Color.Gray, fontSize = 11.sp); Text(if (syncEnabled) "চালু" else "বন্ধ", color = if (syncEnabled) Color(0xFF16834A) else Navy, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
+                        }
+                    }
+                }
+                item {
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                        Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                            Text("Website Connection", color = Navy, fontWeight = FontWeight.Bold)
+                            Text(serverUrl, color = Color.Gray, fontSize = 11.sp)
+                            Text("Device Token: সংরক্ষিত", color = Color(0xFF16834A), fontSize = 11.sp)
+                            TextButton(onClick = { selectedTab = "Settings" }) { Text("Settings পরিবর্তন করুন") }
+                        }
+                    }
+                }
+                item { Text("SMS নিজে পেমেন্টের চূড়ান্ত প্রমাণ নয়। Admin-কে আসল bKash/Nagad লেনদেন যাচাই করতে হবে।", color = Color.Gray, fontSize = 11.sp) }
+            }
+            "Transactions" -> Column(Modifier.fillMaxSize().padding(16.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("Payment SMS History", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { refresh++ }) { Text("Refresh") }
+                }
+                if (rows.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("এখনো কোনো bKash/Nagad SMS ধরা পড়েনি।", color = Color.Gray) }
+                } else {
+                    LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp)) { items(rows) { item -> SmsCard(item) } }
+                }
+            }
+            else -> Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp)) {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(18.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text("Settings", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        Text("Website ও Device সংযোগ", color = Color.Gray, fontSize = 12.sp)
+                        Spacer(Modifier.height(10.dp))
+                        OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it }, label = { Text("Website HTTPS URL") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        OutlinedTextField(value = deviceToken, onValueChange = { deviceToken = it }, label = { Text("Private Device Token") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = syncEnabled, onCheckedChange = { syncEnabled = it })
+                            Text("Payment SMS metadata Sync চালু", color = Navy, fontSize = 12.sp)
+                        }
+                        Button(onClick = { saveSettings() }, modifier = Modifier.fillMaxWidth()) { Text("Save Settings") }
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedButton(onClick = { runDiagnostic(false) }, enabled = !connectionBusy, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (connectionBusy) "পরীক্ষা হচ্ছে…" else "Test Server Health")
+                        }
+                        OutlinedButton(onClick = { runDiagnostic(true) }, enabled = !connectionBusy, modifier = Modifier.fillMaxWidth()) {
+                            Text("Send Safe Test Request")
+                        }
+                        if (connectionResult.isNotBlank()) Text(connectionResult, color = if (connectionGood) Color(0xFF16834A) else Color(0xFFB3261E), fontSize = 12.sp)
+                        Text("Test Request শুধু API পরীক্ষা করে; কোনো SMS event, Deposit, Order বা Wallet Balance পরিবর্তন করে না।", color = Color.Gray, fontSize = 10.sp)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                Card(colors = CardDefaults.cardColors(containerColor = Color.White)) {
+                    Column(Modifier.fillMaxWidth().padding(14.dp)) {
+                        Text("SMS Permission", color = Navy, fontWeight = FontWeight.Bold)
+                        Text(if (captureEnabled) "অনুমতি দেওয়া আছে" else "অনুমতি দেওয়া নেই", color = if (captureEnabled) Color(0xFF16834A) else Color(0xFFB36B00), fontSize = 12.sp)
+                        Text("অ্যাপ শুধু অনুমোদিত bKash/Nagad incoming payment SMS থেকে Method, Amount, TrxID ও সময় শনাক্ত করে। সম্পূর্ণ SMS body পাঠায় না।", color = Color.Gray, fontSize = 11.sp)
+                    }
+                }
+                Spacer(Modifier.height(12.dp))
+                OutlinedButton(onClick = onLogout, modifier = Modifier.fillMaxWidth()) { Text("Logout") }
             }
         }
-        Spacer(Modifier.height(8.dp))
-        Text("Background notification চালু থাকবে। নেট না থাকলে WorkManager তথ্য Queue করে পরে পাঠাবে। Force Stop করলে monitoring বন্ধ হবে। SMS নিজে পেমেন্টের চূড়ান্ত প্রমাণ নয়।", color = Color.Gray, fontSize = 11.sp)
+        }
+        NavigationBar(containerColor = Color.White) {
+            listOf("Home", "Transactions", "Settings").forEach { tab ->
+                NavigationBarItem(
+                    selected = selectedTab == tab,
+                    onClick = { selectedTab = tab },
+                    icon = { Text(when (tab) { "Home" -> "⌂"; "Transactions" -> "৳"; else -> "⚙" }, fontSize = 19.sp) },
+                    label = { Text(tab, fontSize = 10.sp) }
+                )
+            }
+        }
     }
 }
 
-@Composable private fun SmsCard(item: JSONObject, onSendDemo: (JSONObject) -> Unit) {
+@Composable private fun SmsCard(item: JSONObject) {
     val method = item.optString("method")
     val stamp = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(item.optLong("time")))
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(method, color = Blue, fontSize = 17.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                Text(item.optString("status"), color = if (item.optString("status") == "Matched") Color(0xFF16834A) else Color(0xFFB36B00), fontSize = 12.sp)
+                Text(item.optString("status"), color = if (item.optString("status") == "Synced") Color(0xFF16834A) else Color(0xFFB36B00), fontSize = 12.sp)
             }
             Text("৳ ${item.optString("amount", "—")}", color = Navy, fontSize = 23.sp)
             Text("TrxID: ${item.optString("trxId").ifBlank { "শনাক্ত হয়নি" }}", color = Color.DarkGray)
-            Text("From: ${item.optString("sender")}  •  $stamp", color = Color.Gray, fontSize = 11.sp)
-            if (item.optBoolean("testOnly")) {
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = { onSendDemo(item) }, modifier = Modifier.fillMaxWidth(), enabled = true,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309))) {
-                    Text("এই Demo Transaction সার্ভারে পাঠান", color = Color.White)
-                }
-            }
+            Text("$stamp", color = Color.Gray, fontSize = 11.sp)
         }
     }
 }

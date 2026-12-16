@@ -20,8 +20,7 @@ class PaymentSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
         val trx = inputData.getString("trxId") ?: return@withContext Result.failure()
         val amount = inputData.getDouble("amount", 0.0)
         val timestamp = inputData.getLong("timestamp", 0L)
-        val sender = inputData.getString("sender")?.trim().orEmpty()
-        if (!base.startsWith("https://") || token.isBlank() || amount <= 0 || timestamp <= 0 || sender.isBlank()) return@withContext Result.retry()
+        if (!base.startsWith("https://") || token.isBlank() || amount <= 0 || timestamp <= 0) return@withContext Result.retry()
         var conn: HttpURLConnection? = null
         try {
             conn = (URL("$base/api/device/payment-sms").openConnection() as HttpURLConnection).apply {
@@ -30,7 +29,7 @@ class PaymentSyncWorker(context: Context, params: WorkerParameters) : CoroutineW
                 setRequestProperty("Authorization", "Bearer $token")
             }
             val payload = JSONObject().put("method", method).put("trxId", trx)
-                .put("amount", amount).put("timestamp", timestamp).put("sender", sender).toString()
+                .put("amount", amount).put("timestamp", timestamp).toString()
             conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
             when (val code = conn.responseCode) {
                 in 200..299 -> Result.success()
