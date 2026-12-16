@@ -20,6 +20,12 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Sms
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -377,8 +383,8 @@ private fun ReaderDashboard(
         return
     }
 
-    Column(Modifier.fillMaxSize().background(Color(0xFFF4F5F9))) {
-        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().background(Color(0xFFF4F5F9))) {
+        Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(when (selectedTab) { "Home" -> "শুভ দুপুর"; "Transactions" -> "লেনদেন"; else -> "সেটিংস" },
                     color = Color(0xFF101116), fontSize = 28.sp, fontWeight = FontWeight.ExtraBold)
@@ -481,8 +487,18 @@ private fun ReaderDashboard(
                     }
                     SettingsRow("ব্যাটারি অপ্টিমাইজেশন বন্ধ", "অ্যাপ ব্যাকগ্রাউন্ডে চলতে সাহায্য করে", "Unrestricted") { openBatterySettings() }
                     SettingsRow("নোটিফিকেশন", "চালু থাকলে নোটিফিকেশন দেখাবে", "চালু করুন") { openAppDetails() }
-                    SettingsRow("সর্বসময় চালু রাখুন", "Foreground service (Xiaomi/Oppo/Vivo/Infinix/Samsung)", if (captureEnabled) "চালু" else "বন্ধ", Color(0xFF168C4A)) {
-                        onToggleCapture(!captureEnabled)
+                    Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(15.dp),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("সব সময় চালু রাখুন", color = Color(0xFF15171C), fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Foreground Service / SMS Monitoring", color = Color.Gray, fontSize = 11.sp)
+                                Text(if (captureEnabled) "চালু আছে" else "বন্ধ আছে",
+                                    color = if (captureEnabled) Color(0xFF168C4A) else Color.Gray, fontSize = 11.sp)
+                            }
+                            Switch(checked = captureEnabled, onCheckedChange = { onToggleCapture(it) })
+                        }
                     }
                     SettingsRow("Autostart / অ্যাপ সেটিংস", "কিছু ফোনে আলাদা Autostart চালু করতে হয়", "খুলুন") { openAppDetails() }
                     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp), modifier = Modifier.fillMaxWidth().padding(top = 10.dp)) {
@@ -511,8 +527,22 @@ private fun ReaderDashboard(
         NavigationBar(containerColor = Color.White, tonalElevation = 8.dp) {
             listOf("Home", "Transactions", "Settings").forEach { tab ->
                 NavigationBarItem(selected = selectedTab == tab, onClick = { selectedTab = tab },
-                    icon = { Text(when (tab) { "Home" -> "⌂"; "Transactions" -> "●"; else -> "♟" }, fontSize = 20.sp) },
-                    label = { Text(when (tab) { "Home" -> "হোম"; "Transactions" -> "লেনদেন"; else -> "সেটিংস" }, fontSize = 10.sp) })
+                    icon = {
+                        Icon(
+                            imageVector = when (tab) {
+                                "Home" -> Icons.Filled.Home
+                                "Transactions" -> Icons.Filled.ReceiptLong
+                                else -> Icons.Filled.Settings
+                            },
+                            contentDescription = when (tab) {
+                                "Home" -> "হোম"
+                                "Transactions" -> "লেনদেন"
+                                else -> "সেটিংস"
+                            },
+                            modifier = Modifier.size(23.dp)
+                        )
+                    },
+                    label = { Text(when (tab) { "Home" -> "হোম"; "Transactions" -> "লেনদেন"; else -> "সেটিংস" }, fontSize = 11.sp, fontWeight = if (selectedTab == tab) FontWeight.Bold else FontWeight.Medium) })
             }
         }
     }
