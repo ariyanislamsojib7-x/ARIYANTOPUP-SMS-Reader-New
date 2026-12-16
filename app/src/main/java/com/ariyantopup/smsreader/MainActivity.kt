@@ -1,5 +1,10 @@
 package com.ariyantopup.smsreader
 
+// Fixed KeyAuth application identity. These values are intentionally not editable in the app UI.
+private const val KEYAUTH_APP_NAME = "Ariyanislamsojib7's Application"
+private const val KEYAUTH_OWNER_ID = "aBrFIHuaax"
+private const val KEYAUTH_APP_VERSION = "1.0"
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.Intent
@@ -130,10 +135,6 @@ private fun LoginScreen(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
-    var appName by remember { mutableStateOf(prefs.getString("keyauth_app_name", "") ?: "") }
-    var ownerId by remember { mutableStateOf(prefs.getString("keyauth_owner_id", "") ?: "") }
-    var appVersion by remember { mutableStateOf(prefs.getString("keyauth_app_version", "1.0") ?: "1.0") }
-    var showConfig by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var successMessage by remember { mutableStateOf(false) }
@@ -192,21 +193,6 @@ private fun LoginScreen(
                         Spacer(Modifier.width(7.dp))
                         Text("KeyAuth Secure Authentication", color = Color(0xFF718096), fontSize = 11.sp)
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { showConfig = !showConfig }) { Text(if (showConfig) "সেটিংস বন্ধ" else "সার্ভার সেটআপ") }
-                    }
-                    if (showConfig) {
-                        HorizontalDivider(color = Color(0xFFE7ECF4))
-                        Spacer(Modifier.height(10.dp))
-                        Text("KEYAUTH APPLICATION CONFIG", color = Color(0xFF52627A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        OutlinedTextField(value = appName, onValueChange = { appName = it }, label = { Text("KeyAuth App Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = ownerId, onValueChange = { ownerId = it }, label = { Text("KeyAuth Owner ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = appVersion, onValueChange = { appVersion = it }, label = { Text("App Version") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Text("এই তথ্য KeyAuth Dashboard থেকে নিতে হবে।", color = Color.Gray, fontSize = 10.sp)
-                        TextButton(onClick = {
-                            prefs.edit().putString("keyauth_app_name", appName.trim()).putString("keyauth_owner_id", ownerId.trim()).putString("keyauth_app_version", appVersion.trim()).apply()
-                            message = "KeyAuth সেটিংস এই ফোনে সেভ হয়েছে।"
-                            successMessage = true
-                        }) { Text("সেটিংস সেভ করুন") }
                     }
                     if (message.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -217,15 +203,12 @@ private fun LoginScreen(
                         onClick = {
                             if (username.isBlank() || password.isBlank()) {
                                 message = "Username এবং Password লিখুন।"; successMessage = false
-                            } else if (appName.isBlank() || ownerId.isBlank() || appVersion.isBlank()) {
-                                message = "সার্ভার সেটআপ খুলে KeyAuth App Name, Owner ID ও Version দিন।"; successMessage = false; showConfig = true
                             } else {
-                                prefs.edit().putString("keyauth_app_name", appName.trim()).putString("keyauth_owner_id", ownerId.trim()).putString("keyauth_app_version", appVersion.trim()).apply()
                                 loading = true; message = "KeyAuth সার্ভারের সাথে যাচাই করা হচ্ছে…"; successMessage = true
                                 scope.launch {
                                     try {
                                         val hwid = prefs.getString("keyauth_hwid", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("keyauth_hwid", it).apply() }
-                                        val client = KeyAuthClient(appName.trim(), ownerId.trim(), appVersion.trim(), hwid)
+                                        val client = KeyAuthClient(KEYAUTH_APP_NAME, KEYAUTH_OWNER_ID, KEYAUTH_APP_VERSION, hwid)
                                         val loggedName = withContext(Dispatchers.IO) { client.initialize(); client.login(username.trim(), password) }
                                         message = "লগইন সফল। স্বাগতম, $loggedName"; successMessage = true
                                         onLoginSuccess(loggedName)
