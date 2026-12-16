@@ -68,3 +68,11 @@ SMS Match মানে শুধু তথ্যগুলো একটি Pendin
 - আসল SMS না পাঠিয়ে সার্ভারে end-to-end test event যাচাই করতে Backend-এ আলাদা authenticated, test-only endpoint (যেমন `/api/device/test-sms`) যোগ করতে হবে, যা স্পষ্টভাবে `testMode` event হিসেবে গ্রহণ করবে এবং কখনো Payment/Wallet/Order তৈরি করবে না। এই ZIP-এ Backend source নেই, তাই server-side endpoint এখানে তৈরি বা যাচাই করা সম্ভব হয়নি।
 - BootReceiver manifest-এ নিবন্ধিত হয়েছে এবং reboot-এর পরে Monitoring চালু থাকলে Service পুনরায় চালুর চেষ্টা করবে। Android/OEM-এর ব্যাটারি ও auto-start সীমাবদ্ধতা থাকতে পারে।
 - Logout এখন শুধু Dashboard session বন্ধ করে; Monitoring চালু থাকলে service চলতে থাকবে। Pause করলে বন্ধ হবে। Android Settings-এর Force Stop অ্যাপ/receiver/service বন্ধ করে দেয়।
+
+
+## স্ক্রিনশট অনুযায়ী UI ও প্রথমবারের Permission আপডেট
+- Home, লেনদেন এবং Settings স্ক্রিনকে দেওয়া চারটি রেফারেন্স স্ক্রিনশটের বিন্যাস/রঙের কাছাকাছি করে সাজানো হয়েছে। নিচের Navigation স্থির থাকে; শুধু মাঝের কনটেন্ট স্ক্রল হয়।
+- লেনদেন স্ক্রিনে TrxID/পরিমাণ/মেথড সার্চ, সব/ব্যবহৃত/অব্যবহৃত ফিল্টার এবং bKash/Nagad-ভিত্তিক কার্ড আছে।
+- প্রথমবার অ্যাপ খুললে Login-এর আগেই Android-এর SMS permission prompt দেখানো হয়; এরপর Android 13+ এ Notification permission prompt দেখানো হয়।
+- Permission prompt Android নিজেই দেখায়। ব্যবহারকারীকে Allow চাপতে হবে; অ্যাপ নিজে থেকে অনুমতি দিতে পারে না। Autostart এবং কিছু নির্মাতার Battery/Background restriction Android Settings-এ ব্যবহারকারীকে চালু করতে হয়।
+- Permission prompt আগে প্রত্যাখ্যান করা থাকলে Android নীতি অনুযায়ী পরেরবার prompt নাও দেখাতে পারে; তখন Settings থেকে অনুমতি চালু করতে হবে।
