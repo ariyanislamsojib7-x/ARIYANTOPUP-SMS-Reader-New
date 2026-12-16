@@ -1,5 +1,10 @@
 # ARIYANTOPUP SMS Reader — Android + Website Sync
 
+## Backend Connection Settings আপডেট
+- Website HTTPS URL, Private Device Token এবং ঐচ্ছিক Firebase API Key এখন অ্যাপের Backend Connection Settings থেকে সংরক্ষণ করা যায়।
+- Firebase API Key ফাঁকা রাখা যাবে; এতে বর্তমান Render/Website Sync-এর কাজ অপরিবর্তিত থাকবে।
+- এই সংস্করণে Firebase API Key শুধু ফোনে সংরক্ষণ করা হয়; Firebase SDK/Database সংযোগ চালু করা হয়নি। Firebase ব্যবহার করতে হলে নির্দিষ্ট Firebase Project ও প্রয়োজনীয় সার্ভিস আলাদাভাবে যুক্ত করতে হবে।
+
 ## এই আপডেটে যা আছে
 - bKash/Nagad সম্পর্কিত incoming SMS থেকে শুধু Method, Amount, TrxID, Sender ও সময় লোকালি শনাক্ত করা হয়। সম্পূর্ণ SMS body সার্ভারে পাঠানো হয় না এবং নতুন History-তেও রাখা হয় না।
 - অ্যাপ চালু করে SMS monitoring ON করলে একটি ongoing foreground notification দেখায়: `ARIYANTOPUP SMS Reader is running`। Recent Apps থেকে অ্যাপ সরালেও Service চালু থাকার জন্য কনফিগার করা হয়েছে।
@@ -44,3 +49,22 @@ SMS Match মানে শুধু তথ্যগুলো একটি Pendin
 2. Render Environment-এ `SMS_READER_DEVICE_TOKEN` সেট করুন এবং বিদ্যমান `FFX-PASS`, Supabase ও অন্যান্য প্রয়োজনীয় Environment Variable অক্ষত রাখুন।
 3. Deploy শেষে Admin Panel → Orders & Payments → SMS Reader-এ event এবং Matching Result দেখুন।
 4. `Pending payment matched` দেখালেও নিজের bKash/Nagad account-এ টাকা নিশ্চিত না করে Approve করবেন না। সংশ্লিষ্ট Deposit বা Order Payment table থেকে Admin Approve করুন।
+
+## KeyAuth Username + Password Login
+
+- অ্যাপ চালু হলে প্রথমে KeyAuth login screen দেখাবে; সফল login ছাড়া SMS Reader dashboard খোলা হবে না।
+- Login screen-এর `সার্ভার সেটআপ` অংশে KeyAuth Dashboard থেকে পাওয়া Application Name, Owner ID এবং App Version বসিয়ে Save করুন।
+- KeyAuth Dashboard-এ আপনার Application-এর Users অংশে username/password তৈরি করুন। এরপর অ্যাপে সেই username/password দিয়ে login করুন।
+- Password এই ফোনে সংরক্ষণ করা হয় না। Login সফল হলে বর্তমান সেশনে Dashboard খুলবে; অ্যাপ নতুন করে চালু করলে আবার login করতে হবে।
+- Logout করলে SMS monitoring বন্ধ হয়। পরেরবার login করে চাইলে আবার চালু করতে পারবেন।
+- Authentication KeyAuth API 1.3-এর official init এবং username/password login flow ব্যবহার করে। API documentation: https://docs.keyauth.cc/api/getting-started/initialization এবং https://docs.keyauth.cc/api/getting-started/login
+- KeyAuth App Name/Owner ID ভুল হলে বা KeyAuth application-এ username/password তৈরি না থাকলে login হবে না।
+
+
+## এই সংস্করণের অতিরিক্ত পরীক্ষা
+- `Test Server Connection` HTTPS URL-এর `/api/device/payment-sms` route-এ Bearer Token-সহ OPTIONS request পাঠায়। এটি কোনো টাকা, পেমেন্ট, Wallet Credit বা SMS event তৈরি করে না।
+- HTTP 2xx হলে API route সাড়া দিয়েছে। HTTP 401/403 হলে Token প্রত্যাখ্যাত। HTTP 404 হলে route পাওয়া যায়নি। HTTP 405 হলে সার্ভার/API পাওয়া গেলেও OPTIONS পরীক্ষা সমর্থিত নয়; এ অবস্থায় Token যাচাই নিশ্চিত বলা যাবে না।
+- `ডেমো SMS দেখান` শুধু ফোনের লোকাল History-তে DEMO row যোগ করে। এটি আসল SMS parser বা Server ingestion পরীক্ষা করে না এবং সার্ভারে পাঠায় না।
+- আসল SMS না পাঠিয়ে সার্ভারে end-to-end test event যাচাই করতে Backend-এ আলাদা authenticated, test-only endpoint (যেমন `/api/device/test-sms`) যোগ করতে হবে, যা স্পষ্টভাবে `testMode` event হিসেবে গ্রহণ করবে এবং কখনো Payment/Wallet/Order তৈরি করবে না। এই ZIP-এ Backend source নেই, তাই server-side endpoint এখানে তৈরি বা যাচাই করা সম্ভব হয়নি।
+- BootReceiver manifest-এ নিবন্ধিত হয়েছে এবং reboot-এর পরে Monitoring চালু থাকলে Service পুনরায় চালুর চেষ্টা করবে। Android/OEM-এর ব্যাটারি ও auto-start সীমাবদ্ধতা থাকতে পারে।
+- Logout এখন শুধু Dashboard session বন্ধ করে; Monitoring চালু থাকলে service চলতে থাকবে। Pause করলে বন্ধ হবে। Android Settings-এর Force Stop অ্যাপ/receiver/service বন্ধ করে দেয়।
