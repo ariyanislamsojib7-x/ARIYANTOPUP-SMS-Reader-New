@@ -76,3 +76,14 @@ SMS Match মানে শুধু তথ্যগুলো একটি Pendin
 - প্রথমবার অ্যাপ খুললে Login-এর আগেই Android-এর SMS permission prompt দেখানো হয়; এরপর Android 13+ এ Notification permission prompt দেখানো হয়।
 - Permission prompt Android নিজেই দেখায়। ব্যবহারকারীকে Allow চাপতে হবে; অ্যাপ নিজে থেকে অনুমতি দিতে পারে না। Autostart এবং কিছু নির্মাতার Battery/Background restriction Android Settings-এ ব্যবহারকারীকে চালু করতে হয়।
 - Permission prompt আগে প্রত্যাখ্যান করা থাকলে Android নীতি অনুযায়ী পরেরবার prompt নাও দেখাতে পারে; তখন Settings থেকে অনুমতি চালু করতে হবে।
+
+
+## Navigation icon ও Status bar position update
+- নিচের Home, Transactions, Settings navigation-এ বাস্তব Material Home, Receipt/Transactions এবং Settings icon বসানো হয়েছে; প্রতিটি আইকন বাংলা লেখার উপরে থাকে।
+- Dashboard-এর উপরের অংশ Android status bar inset মেনে নিচে নামানো হয়েছে, যাতে শুভ দুপুর, Online এবং Logout ফোনের সময়/স্ট্যাটাস আইকনের সঙ্গে ধাক্কা না খায়।
+
+
+## Navigation ও Settings সুইচ আপডেট
+- নিচের Home, Transactions ও Settings নেভিগেশনে বাস্তব Material আইকন রাখা হয়েছে; আইকন লেবেলের উপরে দেখায়।
+- Dashboard-এর শিরোনাম/লগআউট অংশ Status Bar inset মেনে নিচে নামে, ফলে ফোনের সময় ও স্ট্যাটাস আইকনের সঙ্গে ওভারল্যাপ হওয়ার কথা নয়।
+- Settings-এর “সব সময় চালু রাখুন” এখন Switch। ON করলে SMS monitoring/Foreground Service চালু করার চেষ্টা করে; OFF করলে monitoring বন্ধ করে।
