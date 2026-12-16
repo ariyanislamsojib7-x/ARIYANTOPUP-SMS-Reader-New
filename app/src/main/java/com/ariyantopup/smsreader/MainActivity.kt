@@ -404,10 +404,9 @@ private fun ReaderDashboard(
             TextButton(onClick = { refresh++ }) { Text("Refresh") }
         }
         if (rows.isEmpty()) Text("এখনো কোনো bKash/Nagad SMS ধরা পড়েনি।", color = Color.Gray)
-        LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
+                LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
             items(rows) { item ->
                 SmsCard(item)
-            }
             }
         }
         Spacer(Modifier.height(8.dp))
