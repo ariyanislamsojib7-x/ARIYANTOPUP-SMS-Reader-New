@@ -40,6 +40,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -89,6 +91,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // Keep Android status-bar icons bright white and provide a dark area behind them.
+        // This also works with Android 15+ edge-to-edge enforcement.
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        WindowInsetsControllerCompat(window, window.decorView).isAppearanceLightStatusBars = false
+        window.statusBarColor = android.graphics.Color.rgb(9, 19, 38)
         val prefs = getSharedPreferences("payment_sms", MODE_PRIVATE)
         captureState = prefs.getBoolean("capture_enabled", false)
         setContent {
@@ -105,6 +112,8 @@ class MainActivity : ComponentActivity() {
             var loggedIn by remember { mutableStateOf(false) }
             var loggedUsername by remember { mutableStateOf("") }
             MaterialTheme(colorScheme = lightColorScheme(primary = Blue, secondary = Cyan, background = Pale)) {
+                // Keep the status-bar inset dark while the dashboard content starts below it.
+                Box(Modifier.fillMaxSize().background(Navy)) {
                 if (!loggedIn) {
                     LoginScreen(
                         prefs = prefs,
@@ -140,6 +149,7 @@ class MainActivity : ComponentActivity() {
                             loggedUsername = ""
                         }
                     )
+                }
                 }
             }
         }
