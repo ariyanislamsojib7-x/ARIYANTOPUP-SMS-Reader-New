@@ -1,5 +1,10 @@
 package com.ariyantopup.smsreader
 
+// Fixed KeyAuth application identity. These values are intentionally not editable in the app UI.
+private const val KEYAUTH_APP_NAME = "Ariyanislamsojib7's Application"
+private const val KEYAUTH_OWNER_ID = "aBrFIHuaax"
+private const val KEYAUTH_APP_VERSION = "1.0"
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.content.Intent
@@ -130,10 +135,6 @@ private fun LoginScreen(
     var username by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
-    var appName by remember { mutableStateOf(prefs.getString("keyauth_app_name", "") ?: "") }
-    var ownerId by remember { mutableStateOf(prefs.getString("keyauth_owner_id", "") ?: "") }
-    var appVersion by remember { mutableStateOf(prefs.getString("keyauth_app_version", "1.0") ?: "1.0") }
-    var showConfig by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf("") }
     var successMessage by remember { mutableStateOf(false) }
@@ -192,21 +193,6 @@ private fun LoginScreen(
                         Spacer(Modifier.width(7.dp))
                         Text("KeyAuth Secure Authentication", color = Color(0xFF718096), fontSize = 11.sp)
                         Spacer(Modifier.weight(1f))
-                        TextButton(onClick = { showConfig = !showConfig }) { Text(if (showConfig) "সেটিংস বন্ধ" else "সার্ভার সেটআপ") }
-                    }
-                    if (showConfig) {
-                        HorizontalDivider(color = Color(0xFFE7ECF4))
-                        Spacer(Modifier.height(10.dp))
-                        Text("KEYAUTH APPLICATION CONFIG", color = Color(0xFF52627A), fontSize = 10.sp, fontWeight = FontWeight.Bold)
-                        OutlinedTextField(value = appName, onValueChange = { appName = it }, label = { Text("KeyAuth App Name") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = ownerId, onValueChange = { ownerId = it }, label = { Text("KeyAuth Owner ID") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = appVersion, onValueChange = { appVersion = it }, label = { Text("App Version") }, singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Text("এই তথ্য KeyAuth Dashboard থেকে নিতে হবে।", color = Color.Gray, fontSize = 10.sp)
-                        TextButton(onClick = {
-                            prefs.edit().putString("keyauth_app_name", appName.trim()).putString("keyauth_owner_id", ownerId.trim()).putString("keyauth_app_version", appVersion.trim()).apply()
-                            message = "KeyAuth সেটিংস এই ফোনে সেভ হয়েছে।"
-                            successMessage = true
-                        }) { Text("সেটিংস সেভ করুন") }
                     }
                     if (message.isNotBlank()) {
                         Spacer(Modifier.height(8.dp))
@@ -217,15 +203,12 @@ private fun LoginScreen(
                         onClick = {
                             if (username.isBlank() || password.isBlank()) {
                                 message = "Username এবং Password লিখুন।"; successMessage = false
-                            } else if (appName.isBlank() || ownerId.isBlank() || appVersion.isBlank()) {
-                                message = "সার্ভার সেটআপ খুলে KeyAuth App Name, Owner ID ও Version দিন।"; successMessage = false; showConfig = true
                             } else {
-                                prefs.edit().putString("keyauth_app_name", appName.trim()).putString("keyauth_owner_id", ownerId.trim()).putString("keyauth_app_version", appVersion.trim()).apply()
                                 loading = true; message = "KeyAuth সার্ভারের সাথে যাচাই করা হচ্ছে…"; successMessage = true
                                 scope.launch {
                                     try {
                                         val hwid = prefs.getString("keyauth_hwid", null) ?: UUID.randomUUID().toString().also { prefs.edit().putString("keyauth_hwid", it).apply() }
-                                        val client = KeyAuthClient(appName.trim(), ownerId.trim(), appVersion.trim(), hwid)
+                                        val client = KeyAuthClient(KEYAUTH_APP_NAME, KEYAUTH_OWNER_ID, KEYAUTH_APP_VERSION, hwid)
                                         val loggedName = withContext(Dispatchers.IO) { client.initialize(); client.login(username.trim(), password) }
                                         message = "লগইন সফল। স্বাগতম, $loggedName"; successMessage = true
                                         onLoginSuccess(loggedName)
@@ -254,6 +237,33 @@ private fun LoginScreen(
     }
 }
 
+private fun seedDemoHistory(prefs: android.content.SharedPreferences) {
+    val current = JSONArray(prefs.getString("items", "[]"))
+    val alreadySeeded = (0 until current.length()).any { current.optJSONObject(it)?.optBoolean("testOnly") == true }
+    if (alreadySeeded) return
+    val fixtures = listOf(
+        Triple("bKash", "TEST-BKASH-01", 50),
+        Triple("bKash", "TEST-BKASH-02", 100),
+        Triple("bKash", "TEST-BKASH-03", 200),
+        Triple("Nagad", "TEST-NAGAD-01", 300),
+        Triple("Nagad", "TEST-NAGAD-02", 500),
+        Triple("Nagad", "TEST-NAGAD-03", 1000)
+    )
+    val now = System.currentTimeMillis()
+    fixtures.forEachIndexed { index, item ->
+        current.put(JSONObject().apply {
+            put("method", item.first)
+            put("sender", "DEMO-SMS")
+            put("trxId", item.second)
+            put("amount", item.third.toString())
+            put("time", now - index * 1000L)
+            put("status", "DEMO • শুধু পরীক্ষা")
+            put("testOnly", true)
+        })
+    }
+    prefs.edit().putString("items", current.toString()).apply()
+}
+
 @Composable
 private fun ReaderDashboard(
     prefs: android.content.SharedPreferences,
@@ -272,35 +282,7 @@ private fun ReaderDashboard(
     var connectionResult by remember { mutableStateOf("") }
     var connectionGood by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    var demoSyncBusy by remember { mutableStateOf(false) }
-    var demoSyncResult by remember { mutableStateOf("") }
-    val demoFixtures = listOf(
-        Triple("bKash", "TEST-BKASH-01", 50.0),
-        Triple("bKash", "TEST-BKASH-02", 100.0),
-        Triple("bKash", "TEST-BKASH-03", 200.0),
-        Triple("Nagad", "TEST-NAGAD-01", 300.0),
-        Triple("Nagad", "TEST-NAGAD-02", 500.0),
-        Triple("Nagad", "TEST-NAGAD-03", 1000.0)
-    )
-    LaunchedEffect(Unit) {
-        if (!prefs.getBoolean("demo_history_seeded_v1", false)) {
-            val arr = JSONArray(prefs.getString("items", "[]"))
-            demoFixtures.forEachIndexed { index, item ->
-                arr.put(JSONObject().apply {
-                    put("method", item.first + " • DEMO TEST")
-                    put("sender", "DEMO-SMS")
-                    put("trxId", item.second)
-                    put("amount", item.third.toString())
-                    put("time", System.currentTimeMillis() - (5 - index) * 60000L)
-                    put("status", "নমুনা SMS — Test Mode")
-                    put("testOnly", true)
-                })
-            }
-            while (arr.length() > 200) arr.remove(0)
-            prefs.edit().putString("items", arr.toString()).putBoolean("demo_history_seeded_v1", true).apply()
-            refresh++
-        }
-    }
+    seedDemoHistory(prefs)
     val rows = remember(refresh) {
         val arr = JSONArray(prefs.getString("items", "[]"))
         (0 until arr.length()).map { arr.getJSONObject(arr.length() - 1 - it) }
@@ -369,6 +351,7 @@ private fun ReaderDashboard(
                                             in 200..299 -> Pair(true, "সংযোগ সফল: SMS Reader API উত্তর দিয়েছে (HTTP $code)।")
                                             401, 403 -> Pair(false, "সার্ভার পাওয়া গেছে, কিন্তু Device Token গ্রহণ করেনি (HTTP $code)।")
                                             404 -> Pair(false, "ওয়েবসাইট চালু, কিন্তু /api/device/payment-sms API পাওয়া যায়নি (HTTP 404)।")
+                                            405 -> Pair(false, "সার্ভার/API পাওয়া গেছে, তবে OPTIONS পরীক্ষা সমর্থন করে না (HTTP 405)। Token যাচাই নিশ্চিত নয়।")
                                             else -> Pair(false, "সার্ভার উত্তর দিয়েছে (HTTP $code); API সেটআপ পরীক্ষা করুন।")
                                         }
                                     } catch (e: Exception) {
@@ -389,7 +372,56 @@ private fun ReaderDashboard(
                 if (connectionResult.isNotBlank()) {
                     Text(connectionResult, color = if (connectionGood) Color(0xFF16834A) else Color(0xFFB36B00), fontSize = 11.sp)
                 }
-                Text("এই পরীক্ষা Token-সহ সার্ভার সংযোগ যাচাই করে; কোনো টাকা বা অর্ডার তৈরি করে না।", color = Color.Gray, fontSize = 10.sp)
+                Text("এই পরীক্ষা /api/device/health-এ Bearer Token যাচাই করে। এতে কোনো টাকা পাঠানো, পেমেন্ট বা Wallet পরিবর্তন হয় না।", color = Color.Gray, fontSize = 10.sp)
+                OutlinedButton(
+                    enabled = !connectionBusy,
+                    onClick = {
+                        val cleanUrl = serverUrl.trim().trimEnd('/')
+                        val token = deviceToken.trim()
+                        if (!cleanUrl.startsWith("https://") || token.isBlank()) {
+                            connectionResult = "আগে HTTPS Website URL ও Device Token লিখে Save করুন।"
+                            connectionGood = false
+                        } else {
+                            connectionBusy = true
+                            connectionResult = "নিরাপদ Demo Test পাঠানো হচ্ছে…"
+                            scope.launch {
+                                val result = withContext(Dispatchers.IO) {
+                                    var conn: HttpURLConnection? = null
+                                    try {
+                                        conn = (URL("$cleanUrl/api/device/test").openConnection() as HttpURLConnection).apply {
+                                            requestMethod = "POST"
+                                            connectTimeout = 12000
+                                            readTimeout = 12000
+                                            doOutput = true
+                                            setRequestProperty("Authorization", "Bearer $token")
+                                            setRequestProperty("Content-Type", "application/json")
+                                            setRequestProperty("Accept", "application/json")
+                                        }
+                                        val testId = "TEST-" + UUID.randomUUID().toString()
+                                        conn.outputStream.use { it.write(JSONObject().put("testId", testId).toString().toByteArray(Charsets.UTF_8)) }
+                                        val code = conn.responseCode
+                                        val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                                        val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                                        val json = if (body.isNotBlank()) JSONObject(body) else JSONObject()
+                                        if (code in 200..299 && json.optBoolean("testReceived")) {
+                                            Pair(true, "সফল! সার্ভার Demo Test গ্রহণ করেছে। কোনো পেমেন্ট বা Wallet পরিবর্তন হয়নি।")
+                                        } else if (code == 401 || code == 403) {
+                                            Pair(false, "Device Token ভুল অথবা Render-এ SMS_READER_DEVICE_TOKEN সেট করা নেই।")
+                                        } else {
+                                            Pair(false, "Demo Test ব্যর্থ (HTTP $code): " + json.optString("error", "API উত্তর পরীক্ষা করুন"))
+                                        }
+                                    } catch (e: Exception) {
+                                        Pair(false, "Demo Test ব্যর্থ: ${e.message ?: "নেটওয়ার্ক পরীক্ষা করুন"}")
+                                    } finally { conn?.disconnect() }
+                                }
+                                connectionGood = result.first
+                                connectionResult = result.second
+                                connectionBusy = false
+                            }
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Send Demo SMS Test (No Money)") }
                 Text(if (configSaved) "Settings saved on this phone." else "Render-এ SMS_READER_DEVICE_TOKEN সেট করে একই Token দিন। Token কাউকে দেবেন না।", color = Color.Gray, fontSize = 11.sp)
             }
         }
@@ -398,52 +430,55 @@ private fun ReaderDashboard(
             Text("Payment SMS History", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = { refresh++ }) { Text("Refresh") }
         }
-        Button(
-            enabled = !demoSyncBusy && serverUrl.trim().startsWith("https://") && deviceToken.isNotBlank(),
-            onClick = {
-                demoSyncBusy = true
-                demoSyncResult = "৬টি নমুনা SMS সার্ভারে পাঠানো হচ্ছে…"
-                val base = serverUrl.trim().trimEnd('/')
-                val token = deviceToken.trim()
-                scope.launch {
-                    val result = withContext(Dispatchers.IO) {
-                        var sent = 0
-                        var errors = mutableListOf<String>()
-                        demoFixtures.forEach { fixture ->
-                            var conn: HttpURLConnection? = null
-                            try {
-                                conn = (URL("$base/api/device/demo-payment-sms").openConnection() as HttpURLConnection).apply {
-                                    requestMethod = "POST"; connectTimeout = 12000; readTimeout = 12000; doOutput = true
-                                    setRequestProperty("Content-Type", "application/json")
-                                    setRequestProperty("Authorization", "Bearer $token")
-                                }
-                                val body = JSONObject().put("method", fixture.first).put("trxId", fixture.second).put("amount", fixture.third).toString()
-                                conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-                                val code = conn.responseCode
-                                if (code in 200..299) sent++ else errors.add("${fixture.second}: HTTP $code")
-                            } catch (e: Exception) { errors.add("${fixture.second}: ${e.message ?: "নেটওয়ার্ক সমস্যা"}") }
-                            finally { conn?.disconnect() }
-                        }
-                        Pair(sent, errors)
-                    }
-                    demoSyncBusy = false
-                    demoSyncResult = if (result.first == demoFixtures.size) "সফল: ৬টি Demo SMS সার্ভারে পৌঁছেছে। এখন ওয়েবসাইটে Package Order-এর সময় Demo Test Mode চালু করে নমুনা TrxID দিন।" else "${result.first}/৬টি SMS পাঠানো হয়েছে। ${result.second.joinToString("; ")}"
-                }
-            },
-            modifier = Modifier.fillMaxWidth()
-        ) { Text(if (demoSyncBusy) "Sync হচ্ছে…" else "৬টি Demo SMS সার্ভারে Sync করুন") }
-        if (demoSyncResult.isNotBlank()) Text(demoSyncResult, color = if (demoSyncResult.startsWith("সফল")) Color(0xFF16834A) else Color(0xFFB36B00), fontSize = 11.sp)
-        Text("নমুনা SMS-গুলো শুধু Test Mode-এর জন্য। এগুলো আসল bKash/Nagad লেনদেন নয়।", color = Color(0xFFB36B00), fontSize = 11.sp)
+        Text("নিচে ৬টি স্থায়ী Demo Transaction আছে। ওয়েবসাইটে Package Payment Submit করার পর একই TrxID-সহ Demo SMS সার্ভারে পাঠান। Admin Panel থেকে অনুমোদন না দেওয়া পর্যন্ত অর্ডার সম্পন্ন হবে না।", color = Color(0xFF8A5200), fontSize = 11.sp)
         if (rows.isEmpty()) Text("এখনো কোনো bKash/Nagad SMS ধরা পড়েনি।", color = Color.Gray)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
-            items(rows) { item -> SmsCard(item) }
+            items(rows) { item ->
+                SmsCard(item, onSendDemo = { demoItem ->
+                    val cleanUrl = serverUrl.trim().trimEnd('/')
+                    val token = deviceToken.trim()
+                    val trxId = demoItem.optString("trxId")
+                    val method = demoItem.optString("method")
+                    val amount = demoItem.optString("amount").toDoubleOrNull() ?: 0.0
+                    if (!cleanUrl.startsWith("https://") || token.isBlank()) {
+                        connectionResult = "আগে HTTPS Website URL ও Device Token লিখে Save করুন।"; connectionGood = false
+                    } else if (!syncEnabled) {
+                        connectionResult = "আগে Website Sync Settings-এ Sync চালু করে Save করুন।"; connectionGood = false
+                    } else {
+                        connectionBusy = true; connectionResult = "Demo SMS সার্ভারে পাঠানো হচ্ছে…"
+                        scope.launch {
+                            val result = withContext(Dispatchers.IO) {
+                                var conn: HttpURLConnection? = null
+                                try {
+                                    conn = (URL("$cleanUrl/api/device/demo-payment-sms").openConnection() as HttpURLConnection).apply {
+                                        requestMethod = "POST"; connectTimeout = 12000; readTimeout = 12000; doOutput = true
+                                        setRequestProperty("Authorization", "Bearer $token")
+                                        setRequestProperty("Content-Type", "application/json")
+                                        setRequestProperty("Accept", "application/json")
+                                    }
+                                    val payload = JSONObject().put("method", method).put("trxId", trxId).put("amount", amount).toString()
+                                    conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
+                                    val code = conn.responseCode
+                                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                                    val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                                    val json = if (body.isNotBlank()) JSONObject(body) else JSONObject()
+                                    if (code in 200..299 && json.optBoolean("success")) Pair(true, json.optString("message", "Demo SMS সার্ভারে পৌঁছেছে।"))
+                                    else Pair(false, "Demo SMS পাঠানো যায়নি (HTTP $code): " + json.optString("error", "API পরীক্ষা করুন"))
+                                } catch (e: Exception) { Pair(false, "Demo SMS পাঠানো যায়নি: ${e.message ?: "নেটওয়ার্ক পরীক্ষা করুন"}") }
+                                finally { conn?.disconnect() }
+                            }
+                            connectionGood = result.first; connectionResult = result.second; connectionBusy = false
+                        }
+                    }
+                })
+            }
         }
         Spacer(Modifier.height(8.dp))
         Text("Background notification চালু থাকবে। নেট না থাকলে WorkManager তথ্য Queue করে পরে পাঠাবে। Force Stop করলে monitoring বন্ধ হবে। SMS নিজে পেমেন্টের চূড়ান্ত প্রমাণ নয়।", color = Color.Gray, fontSize = 11.sp)
     }
 }
 
-@Composable private fun SmsCard(item: JSONObject) {
+@Composable private fun SmsCard(item: JSONObject, onSendDemo: (JSONObject) -> Unit) {
     val method = item.optString("method")
     val stamp = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(item.optLong("time")))
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
@@ -455,6 +490,13 @@ private fun ReaderDashboard(
             Text("৳ ${item.optString("amount", "—")}", color = Navy, fontSize = 23.sp)
             Text("TrxID: ${item.optString("trxId").ifBlank { "শনাক্ত হয়নি" }}", color = Color.DarkGray)
             Text("From: ${item.optString("sender")}  •  $stamp", color = Color.Gray, fontSize = 11.sp)
+            if (item.optBoolean("testOnly")) {
+                Spacer(Modifier.height(8.dp))
+                Button(onClick = { onSendDemo(item) }, modifier = Modifier.fillMaxWidth(), enabled = true,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309))) {
+                    Text("এই Demo Transaction সার্ভারে পাঠান", color = Color.White)
+                }
+            }
         }
     }
 }

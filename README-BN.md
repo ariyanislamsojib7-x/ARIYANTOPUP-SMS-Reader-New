@@ -53,12 +53,12 @@ SMS Match মানে শুধু তথ্যগুলো একটি Pendin
 ## KeyAuth Username + Password Login
 
 - অ্যাপ চালু হলে প্রথমে KeyAuth login screen দেখাবে; সফল login ছাড়া SMS Reader dashboard খোলা হবে না।
-- Login screen-এর `সার্ভার সেটআপ` অংশে KeyAuth Dashboard থেকে পাওয়া Application Name, Owner ID এবং App Version বসিয়ে Save করুন।
+- KeyAuth Application Name, Owner ID এবং App Version সরাসরি source code-এ fixed: `Ariyanislamsojib7's Application`, `aBrFIHuaax`, `1.0`। অ্যাপের Login screen থেকে এগুলো পরিবর্তন করার কোনো সেটিংস নেই।
 - KeyAuth Dashboard-এ আপনার Application-এর Users অংশে username/password তৈরি করুন। এরপর অ্যাপে সেই username/password দিয়ে login করুন।
 - Password এই ফোনে সংরক্ষণ করা হয় না। Login সফল হলে বর্তমান সেশনে Dashboard খুলবে; অ্যাপ নতুন করে চালু করলে আবার login করতে হবে।
 - Logout করলে SMS monitoring বন্ধ হয়। পরেরবার login করে চাইলে আবার চালু করতে পারবেন।
 - Authentication KeyAuth API 1.3-এর official init এবং username/password login flow ব্যবহার করে। API documentation: https://docs.keyauth.cc/api/getting-started/initialization এবং https://docs.keyauth.cc/api/getting-started/login
-- KeyAuth App Name/Owner ID ভুল হলে বা KeyAuth application-এ username/password তৈরি না থাকলে login হবে না।
+- KeyAuth App Name/Owner ID/Version source code-এ স্থির রাখা হয়েছে। এগুলো APK-এর ভিতর থেকে শতভাগ গোপন রাখা যায় না; APK বিশ্লেষণ করলে string দেখা সম্ভব। KeyAuth application-এ username/password তৈরি না থাকলে login হবে না।
 
 
 ## এই সংস্করণের অতিরিক্ত পরীক্ষা
