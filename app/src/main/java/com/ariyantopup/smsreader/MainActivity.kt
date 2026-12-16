@@ -238,33 +238,6 @@ private fun LoginScreen(
     }
 }
 
-private fun seedDemoHistory(prefs: android.content.SharedPreferences) {
-    val current = JSONArray(prefs.getString("items", "[]"))
-    val alreadySeeded = (0 until current.length()).any { current.optJSONObject(it)?.optBoolean("testOnly") == true }
-    if (alreadySeeded) return
-    val fixtures = listOf(
-        Triple("bKash", "TEST-BKASH-01", 50),
-        Triple("bKash", "TEST-BKASH-02", 100),
-        Triple("bKash", "TEST-BKASH-03", 200),
-        Triple("Nagad", "TEST-NAGAD-01", 300),
-        Triple("Nagad", "TEST-NAGAD-02", 500),
-        Triple("Nagad", "TEST-NAGAD-03", 1000)
-    )
-    val now = System.currentTimeMillis()
-    fixtures.forEachIndexed { index, item ->
-        current.put(JSONObject().apply {
-            put("method", item.first)
-            put("sender", "DEMO-SMS")
-            put("trxId", item.second)
-            put("amount", item.third.toString())
-            put("time", now - index * 1000L)
-            put("status", "DEMO • শুধু পরীক্ষা")
-            put("testOnly", true)
-        })
-    }
-    prefs.edit().putString("items", current.toString()).apply()
-}
-
 @Composable
 private fun ReaderDashboard(
     prefs: android.content.SharedPreferences,
@@ -283,10 +256,9 @@ private fun ReaderDashboard(
     var connectionResult by remember { mutableStateOf("") }
     var connectionGood by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
-    seedDemoHistory(prefs)
     val rows = remember(refresh) {
         val arr = JSONArray(prefs.getString("items", "[]"))
-        (0 until arr.length()).map { arr.getJSONObject(arr.length() - 1 - it) }
+        (0 until arr.length()).map { arr.getJSONObject(arr.length() - 1 - it) }.filterNot { it.optBoolean("testOnly") || it.optString("trxId").startsWith("TEST-") }
     }
     Column(Modifier.fillMaxSize().background(Pale).padding(18.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -431,47 +403,11 @@ private fun ReaderDashboard(
             Text("Payment SMS History", color = Navy, fontSize = 19.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             TextButton(onClick = { refresh++ }) { Text("Refresh") }
         }
-        Text("নিচে ৬টি স্থায়ী Demo Transaction আছে। ওয়েবসাইটে Package Payment Submit করার পর একই TrxID-সহ Demo SMS সার্ভারে পাঠান। Admin Panel থেকে অনুমোদন না দেওয়া পর্যন্ত অর্ডার সম্পন্ন হবে না।", color = Color(0xFF8A5200), fontSize = 11.sp)
         if (rows.isEmpty()) Text("এখনো কোনো bKash/Nagad SMS ধরা পড়েনি।", color = Color.Gray)
         LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.weight(1f)) {
             items(rows) { item ->
-                SmsCard(item, onSendDemo = { demoItem ->
-                    val cleanUrl = serverUrl.trim().trimEnd('/')
-                    val token = deviceToken.trim()
-                    val trxId = demoItem.optString("trxId")
-                    val method = demoItem.optString("method")
-                    val amount = demoItem.optString("amount").toDoubleOrNull() ?: 0.0
-                    if (!cleanUrl.startsWith("https://") || token.isBlank()) {
-                        connectionResult = "আগে HTTPS Website URL ও Device Token লিখে Save করুন।"; connectionGood = false
-                    } else if (!syncEnabled) {
-                        connectionResult = "আগে Website Sync Settings-এ Sync চালু করে Save করুন।"; connectionGood = false
-                    } else {
-                        connectionBusy = true; connectionResult = "Demo SMS সার্ভারে পাঠানো হচ্ছে…"
-                        scope.launch {
-                            val result = withContext(Dispatchers.IO) {
-                                var conn: HttpURLConnection? = null
-                                try {
-                                    conn = (URL("$cleanUrl/api/device/demo-payment-sms").openConnection() as HttpURLConnection).apply {
-                                        requestMethod = "POST"; connectTimeout = 12000; readTimeout = 12000; doOutput = true
-                                        setRequestProperty("Authorization", "Bearer $token")
-                                        setRequestProperty("Content-Type", "application/json")
-                                        setRequestProperty("Accept", "application/json")
-                                    }
-                                    val payload = JSONObject().put("method", method).put("trxId", trxId).put("amount", amount).toString()
-                                    conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
-                                    val code = conn.responseCode
-                                    val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-                                    val body = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                                    val json = if (body.isNotBlank()) JSONObject(body) else JSONObject()
-                                    if (code in 200..299 && json.optBoolean("success")) Pair(true, json.optString("message", "Demo SMS সার্ভারে পৌঁছেছে।"))
-                                    else Pair(false, "Demo SMS পাঠানো যায়নি (HTTP $code): " + json.optString("error", "API পরীক্ষা করুন"))
-                                } catch (e: Exception) { Pair(false, "Demo SMS পাঠানো যায়নি: ${e.message ?: "নেটওয়ার্ক পরীক্ষা করুন"}") }
-                                finally { conn?.disconnect() }
-                            }
-                            connectionGood = result.first; connectionResult = result.second; connectionBusy = false
-                        }
-                    }
-                })
+                SmsCard(item)
+            }
             }
         }
         Spacer(Modifier.height(8.dp))
@@ -479,25 +415,18 @@ private fun ReaderDashboard(
     }
 }
 
-@Composable private fun SmsCard(item: JSONObject, onSendDemo: (JSONObject) -> Unit) {
+@Composable private fun SmsCard(item: JSONObject) {
     val method = item.optString("method")
     val stamp = SimpleDateFormat("dd MMM, hh:mm a", Locale.getDefault()).format(Date(item.optLong("time")))
     Card(colors = CardDefaults.cardColors(containerColor = Color.White), shape = RoundedCornerShape(16.dp)) {
         Column(Modifier.fillMaxWidth().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(method, color = Blue, fontSize = 17.sp, modifier = Modifier.weight(1f), fontWeight = FontWeight.Bold)
-                Text(item.optString("status"), color = if (item.optString("status") == "Matched") Color(0xFF16834A) else Color(0xFFB36B00), fontSize = 12.sp)
+                Text(item.optString("status"), color = if (item.optString("status") == "Synced") Color(0xFF16834A) else Color(0xFFB36B00), fontSize = 12.sp)
             }
             Text("৳ ${item.optString("amount", "—")}", color = Navy, fontSize = 23.sp)
             Text("TrxID: ${item.optString("trxId").ifBlank { "শনাক্ত হয়নি" }}", color = Color.DarkGray)
-            Text("From: ${item.optString("sender")}  •  $stamp", color = Color.Gray, fontSize = 11.sp)
-            if (item.optBoolean("testOnly")) {
-                Spacer(Modifier.height(8.dp))
-                Button(onClick = { onSendDemo(item) }, modifier = Modifier.fillMaxWidth(), enabled = true,
-                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFB45309))) {
-                    Text("এই Demo Transaction সার্ভারে পাঠান", color = Color.White)
-                }
-            }
+            Text("$stamp", color = Color.Gray, fontSize = 11.sp)
         }
     }
 }
